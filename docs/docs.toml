@@ -1,0 +1,24 @@
+# Site docs for fullstackspectrum.com/docs/basely/.
+# The website's scripts/build_docs.py reads this file and the pages it lists.
+# Paths are relative to this folder. A page's slug is its path without ".md"
+# ("index" becomes the tool's landing page), so keep file names stable: they are URLs.
+
+name = "Basely"
+tagline = "Recommends a smaller, safer base image for each stage of a Dockerfile, with the evidence."
+accent = "blue"
+
+[[section]]
+name = "Start"
+pages = ["index.md", "getting-started.md", "install.md"]
+
+[[section]]
+name = "Guides"
+pages = ["guides/github-action.md", "guides/ci-gating.md", "guides/registries.md", "guides/vex.md"]
+
+[[section]]
+name = "Reference"
+pages = ["reference/cli.md", "reference/how-it-decides.md", "reference/images.md", "reference/json.md"]
+
+[[section]]
+name = "Project"
+pages = ["../CHANGELOG.md"]
