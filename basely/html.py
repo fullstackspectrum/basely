@@ -66,7 +66,7 @@ def _advice_card(sa: StageAdvice) -> str:
     rec, alt = sa.recommended, sa.alternative
     kind = "better" if rec else "none"
     label = "recommended" if rec else ("worth the changes" if alt else "no change recommended")
-    body = f'<div class="advice-head">{escape(headline(sa))}</div>'
+    body = f'<div class="advice-head">{escape(headline(sa))}</div>' + _issues(sa.notes)
     if rec:
         body += (f'<div class="from-diff"><div class="del">{escape(original_from(sa))}</div>'
                  f'<div class="add">{escape(from_line(sa, rec.ref))}</div></div>')

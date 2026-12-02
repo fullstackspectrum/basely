@@ -370,6 +370,51 @@ def test_html_header_shows_a_floor_for_partial_images():
     assert "3+" in page and "OS packages not checked" in page
 
 
+def _nginx_images():
+    env = {"NGINX_VERSION": "1.29.3"}
+    return {
+        "nginx:latest": image("nginx:latest", env=env, vulns=vulns(critical=1, high=20)),
+        "dhi.io/nginx:1.29": _hardened("dhi.io/nginx:1.29", env=env, vulns=vulns(high=2)),
+        "cgr.dev/chainguard/nginx:latest": _hardened("cgr.dev/chainguard/nginx:latest", distro="chainguard", env=env),
+    }
+
+
+@pytest.mark.parametrize("prefer, include, note", [
+    ("distroless", None, "--prefer distroless had nothing to favour: distroless has no nginx image for a runtime stage"),
+    ("dhi", ("official", "chainguard"), "--prefer dhi had nothing to favour: --only leaves Docker Hardened Images out"),
+    ("chainguard", None, None),  # it has one, and it won
+])
+def test_prefer_says_when_the_vendor_had_nothing(prefer, include, note):
+    stages = dockerfile.parse("FROM nginx:latest\nCOPY site /usr/share/nginx/html\n")
+    kw = {"include": include} if include else {}
+    (sa,) = Advisor(FakeRegistry(_nginx_images()), FakeOSV(), prefer=prefer, **kw).advise(stages).stages
+    assert sa.recommended.ref == "cgr.dev/chainguard/nginx:latest"
+    assert [n.text for n in sa.notes] == ([note] if note else [])
+
+
+def test_prefer_note_shows_in_every_format():
+    from basely.advise import Advice
+    from basely.html import to_html
+    from basely.render import to_json, to_markdown, to_text
+
+    stages = dockerfile.parse("FROM nginx:latest\nCOPY site /usr/share/nginx/html\n")
+    advice = Advisor(FakeRegistry(_nginx_images()), FakeOSV(), prefer="distroless").advise(stages)
+    advice.source = "Dockerfile"
+    note = "distroless has no nginx image for a runtime stage"
+    assert note in to_text(advice) and note in to_markdown(advice) and note in to_html(advice)
+    import json
+    assert note in json.loads(to_json(advice))["stages"][0]["notes"][0]
+
+
+def test_prefer_says_when_the_vendors_images_couldnt_be_read():
+    images = _nginx_images()
+    del images["dhi.io/nginx:1.29"]  # not found, or no login
+    stages = dockerfile.parse("FROM nginx:latest\nCOPY site /usr/share/nginx/html\n")
+    (sa,) = Advisor(FakeRegistry(images), FakeOSV(), prefer="dhi").advise(stages).stages
+    assert [n.text for n in sa.notes] == [
+        "--prefer dhi had nothing to favour: the Docker Hardened Images candidates couldn't be read and checked"]
+
+
 def test_partial_survives_the_image_cache():
     from basely.registry import _image_from_cache, _image_to_cache
 

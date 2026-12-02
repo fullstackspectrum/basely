@@ -161,6 +161,7 @@ def to_json(advice: Advice, fail_on: set[str] | None = None) -> str:
             "family": sa.family.key if sa.family else None,
             "version": sa.version or None,
             "headline": headline(sa),
+            "notes": [n.text for n in sa.notes],
             "recommended": sa.recommended.ref if sa.recommended else None,
             "alternative": sa.alternative.ref if sa.alternative else None,
             "current": _candidate_json(sa, sa.current),
@@ -240,6 +241,7 @@ def to_text(advice: Advice, colour: bool = False, verbose: bool = False) -> str:
             out.append(f"  {name}{pad}  {src:<{w_src}}  {size:>7}  {cells}  {fix:>4}  {c(verdict, verdict)}")
 
         out += ["", "  " + headline(sa)]
+        out += [f"  {c(n.level, f'{n.level:<8}')} {n.text}" for n in sa.notes]
         if sa.recommended:
             out += [f"  {c('del', '- ' + original_from(sa))}", f"  {c('add', '+ ' + from_line(sa, sa.recommended.ref))}"]
 
@@ -297,6 +299,8 @@ def to_markdown(advice: Advice, title: str = "") -> str:
         stage = sa.stage
         role = "Final stage" if stage.final else f"Build stage {_code(stage.name) if stage.name else ''}".rstrip()
         out += ["", f"### {role}: {_code(stage.raw)}", "", f"**{_md(headline(sa))}**", ""]
+        if sa.notes:
+            out += [f"> {_md(n.text)}" for n in sa.notes] + [""]
         if sa.recommended:
             out += ["```diff", _fence(f"- {original_from(sa)}"), _fence(f"+ {from_line(sa, sa.recommended.ref)}"), "```", ""]
 

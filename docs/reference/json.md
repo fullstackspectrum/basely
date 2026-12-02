@@ -19,6 +19,7 @@ description: The shape of basely advise --json, for scripts and dashboards.
       "from": "python:${PY}", "image": "python:3.12",
       "family": "python", "version": "3.12",
       "headline": "python:3.12-slim cuts critical and high advisories from 103 to 28 …",
+      "notes": [],
       "recommended": "python:3.12-slim",
       "alternative": "cgr.dev/chainguard/python:latest-dev",
       "current": { "ref": "python:3.12", "source": "current", "verdict": "current", "…": "…" },
@@ -36,6 +37,7 @@ description: The shape of basely advise --json, for scripts and dashboards.
 | `from`, `image` | the `FROM` as written, and the image after `ARG` substitution |
 | `role` | `build` or `runtime` ([stage roles](how-it-decides.md)) |
 | `family`, `version` | the [image family](images.md) and runtime version, or `null` |
+| `notes` | notes about the choice rather than one image, such as a `--prefer` vendor with nothing to offer |
 | `recommended`, `alternative` | the pick and the "worth the changes" option, or `null` |
 | `current`, `candidates` | the current image and the candidates, best first |
 

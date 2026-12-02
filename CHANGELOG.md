@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- When the `--prefer` vendor has nothing to offer for a stage (no image for that family, left out by `--only`, or none readable), a note under the headline says so, instead of the pick from another vendor looking like the flag was ignored. JSON gains a stage-level `notes` list.
+
 ## 1.1.0 (2026-12-02)
 
 - Recommendations prefer hardened images: Docker Hardened Images, Chainguard, distroless and your `--with` images. An official image wins only when it's clearly safer than every hardened image that fits: fewer critical and high advisories, and at most three quarters of the risk. A hardened image that would change the runtime version loses its preference. When the hardened images would break the stage, the best of them is offered as worth the changes.

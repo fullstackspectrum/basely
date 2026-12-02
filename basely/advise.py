@@ -70,6 +70,7 @@ class StageAdvice:
     candidates: list[Candidate] = field(default_factory=list)
     recommended: Candidate | None = None
     alternative: Candidate | None = None
+    notes: list[Issue] = field(default_factory=list)  # about the choice, not any one image
 
     @property
     def ranked(self) -> list[Candidate]:
@@ -380,9 +381,33 @@ class Advisor:
                 if c.image:
                     c.issues = assess(sa.stage, sa.family, sa.current.image, c)
             _recommend(sa, self.prefer)
+            _prefer_note(sa, self.prefer, self.include)
         _pair_build_stages([sa for sa, _, _ in plans])
 
         return Advice(source="", platform=self.platform, stages=[sa for sa, _, _ in plans])
+
+
+_VENDOR_LABELS = {"hardened": "Docker Hardened Images", "chainguard": "Chainguard", "distroless": "distroless"}
+
+
+def _prefer_note(sa: StageAdvice, prefer: str, include: tuple[str, ...]) -> None:
+    """Say so when --prefer had nothing to favour, so a pick from another vendor
+    doesn't look like the flag was ignored. When the vendor's images were read
+    and lost on fit or safety, the table already shows why."""
+    source = _PREFER_SOURCE.get(prefer)
+    if source is None or sa.family is None:
+        return
+    label = _VENDOR_LABELS[source]
+    ours = [c for c in sa.candidates if c.source == source]
+    if source not in include:
+        text = f"--prefer {prefer} had nothing to favour: --only leaves {label} out"
+    elif not ours:
+        text = f"--prefer {prefer} had nothing to favour: {label} has no {sa.family.label} image for a {sa.stage.role} stage"
+    elif not any(c.image and c.image.verified for c in ours):
+        text = f"--prefer {prefer} had nothing to favour: the {label} candidates couldn't be read and checked"
+    else:
+        return
+    sa.notes.append(Issue("note", text))
 
 
 def _pair_build_stages(stages: list[StageAdvice]) -> None:
