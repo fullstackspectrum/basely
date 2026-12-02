@@ -105,7 +105,13 @@ class Image:
     vex_suppressed: int = 0    # advisories a VEX statement marks not affected or fixed
     vex_sources: list[str] = field(default_factory=list)
     scanned: bool = False      # vulnerabilities were looked up
+    partial: bool = False      # ...but not for the OS packages, which Basely couldn't read or OSV doesn't cover
     manifest_digest: str = ""  # the platform manifest, which attestations attach to
+
+    @property
+    def verified(self) -> bool:
+        """Every package was checked, so the counts can be compared with another image's."""
+        return self.scanned and not self.partial
 
     @property
     def runs_as_root(self) -> bool:

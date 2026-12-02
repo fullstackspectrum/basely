@@ -36,7 +36,7 @@ jobs:
           fail-on: critical,root
 ```
 
-Without the login step, leave Docker Hardened Images out with `only: official,chainguard,upgrade`.
+Without the login step, leave Docker Hardened Images out with `only: official,chainguard,distroless,upgrade`.
 
 ## Inputs
 
@@ -45,6 +45,7 @@ Without the login step, leave Docker Hardened Images out with `only: official,ch
 | `dockerfile` | `Dockerfile` | path to the Dockerfile |
 | `image` | | advise on this image instead of a Dockerfile |
 | `only` | all | comma-separated [sources](../reference/images.md) to suggest from |
+| `prefer` | `auto` | hardened vendor to favour: `auto`, `dhi`, `chainguard`, `distroless`, or `none` ([how](../reference/how-it-decides.md#ranking)) |
 | `platform` | `linux/amd64` | platform to compare |
 | `fail-on` | | comma-separated [categories](ci-gating.md) that fail the step |
 | `vex` | | path to your own OpenVEX document |

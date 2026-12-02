@@ -245,7 +245,7 @@ class Registry:
             manifest_digest = digest
 
         # Bump the prefix when what's read from the layers changes.
-        cache_key = f"v2:{'lang' if self.languages else 'os'}:{manifest_digest}"
+        cache_key = f"v3:{'lang' if self.languages else 'os'}:{manifest_digest}"
         cached = self.cache.get("image", cache_key) if manifest_digest else None
         if cached:
             image = _image_from_cache(cached)
@@ -270,6 +270,7 @@ class Registry:
         env = dict(e.split("=", 1) for e in cfg.get("Env") or [] if "=" in e)
 
         warnings: list[str] = []
+        skipped: list[str] = []
 
         def scan(layer: dict) -> packages.LayerScan | None:
             media = layer.get("mediaType", "")
@@ -279,6 +280,7 @@ class Registry:
                         from compression import zstd  # Python 3.14+
                     except ImportError:
                         with self._lock:
+                            skipped.append(layer["digest"])
                             warnings.append("some layers are zstd-compressed and need Python 3.14 to read; "
                                             "package results may be incomplete")
                         return None
@@ -308,6 +310,7 @@ class Registry:
             package_manager=contents.package_manager,
             libc=contents.libc,
             warnings=sorted(set(warnings)),
+            partial=bool(skipped),  # counts from the layers read would look cleaner than the image is
         )
 
 
@@ -335,7 +338,7 @@ def _image_to_cache(image: Image) -> dict:
     return {
         "size": image.size, "layers": image.layers, "created": image.created, "user": image.user,
         "env": image.env, "shell": image.shell, "package_manager": image.package_manager,
-        "libc": image.libc, "warnings": image.warnings,
+        "libc": image.libc, "warnings": image.warnings, "partial": image.partial,
         "distro": [image.distro.id, image.distro.version_id, image.distro.name, image.distro.lts],
         "packages": [[p.name, p.version, p.source, p.source_version, p.ecosystem, p.path] for p in image.packages],
     }
@@ -347,6 +350,6 @@ def _image_from_cache(data: dict) -> Image:
     return Image(
         ref="", size=data["size"], layers=data["layers"], created=data["created"], user=data["user"],
         env=data["env"], shell=data["shell"], package_manager=data["package_manager"], libc=data["libc"],
-        warnings=data["warnings"], distro=Distro(*data["distro"]),
+        warnings=data["warnings"], distro=Distro(*data["distro"]), partial=data.get("partial", False),
         packages=[Package(*p) for p in data["packages"]],
     )

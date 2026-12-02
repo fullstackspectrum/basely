@@ -11,7 +11,8 @@ from importlib import resources
 from . import __version__
 from .advise import Advice, Candidate, Issue, StageAdvice
 from .model import SEVERITIES
-from .render import SOURCE_LABELS, from_line, headline, original_from, runtime_label, serious, size_label
+from .render import (SOURCE_LABELS, count_label, from_line, headline, original_from, runtime_label, serious,
+                     size_label)
 
 # docs/brand/basely-icon.svg, inlined so the report stays self-contained.
 # Keep the two in sync.
@@ -121,14 +122,13 @@ def _row(sa: StageAdvice, c: Candidate, largest: int) -> str:
     cells = []
     for s in SEVERITIES[:4]:
         n = img.count(s)
-        if not img.scanned:
-            cells.append('<td class="num zero">–</td>')
-        elif n:
-            cells.append(f'<td class="num sev {_kind(s)}">{n}</td>')
+        label = escape(count_label(img, n))
+        if not img.scanned or not n:
+            cells.append(f'<td class="num zero">{label}</td>')
         else:
-            cells.append('<td class="num zero">0</td>')
+            cells.append(f'<td class="num sev {_kind(s)}">{label}</td>')
     fix = img.count(status="fixable")
-    cells.append(f'<td class="num{" zero" if not fix else ""}">{fix if img.scanned else "–"}</td>')
+    cells.append(f'<td class="num{" zero" if not fix else ""}">{escape(count_label(img, fix))}</td>')
     verdict = "current" if c.source == "current" else c.verdict
     meta = (f'<td class="meta">{escape(runtime_label(sa, img))}<br>'
             f'{escape("root" if img.runs_as_root else "user " + img.user)} · {"shell" if img.shell else "no shell"}'
@@ -172,9 +172,9 @@ def to_html(advice: Advice, theme: str = "dark", title: str = "") -> str:
     candidates = sum(len(sa.candidates) for sa in advice.stages)
     final = next((sa for sa in advice.stages if sa.stage.final), advice.stages[-1] if advice.stages else None)
     stats = []
-    if final and final.current.image and final.current.image.scanned:
+    pick = final.recommended.image if final and final.recommended and final.recommended.image else None
+    if final and final.current.image and final.current.image.verified:
         cur = final.current.image
-        pick = final.recommended.image if final.recommended and final.recommended.image else None
         stats.append(_stat("critical", "Critical + high now", str(serious(cur)), "in the final stage's image",
                            zero=serious(cur) == 0))
         if pick:
@@ -182,6 +182,10 @@ def to_html(advice: Advice, theme: str = "dark", title: str = "") -> str:
         stats.append(_stat("unknown", "Download now", size_label(cur.size), "compressed layers"))
         if pick:
             stats.append(_stat("better", "With the pick", size_label(pick.size), "compressed layers"))
+    elif final and final.current.image:
+        stats.append(_stat("unknown", "Critical + high now", "–", "couldn't be checked"))
+        if pick:
+            stats.append(_stat("better", "With the pick", str(serious(pick)), final.recommended.ref))  # type: ignore[union-attr]
     stats.append(_stat("unknown", "Candidates", str(candidates),
                        f"across {len(advice.stages)} stage{'s' if len(advice.stages) != 1 else ''}"))
 

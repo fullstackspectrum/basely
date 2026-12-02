@@ -26,7 +26,7 @@ $ basely advise
 Basely reads each image's manifest and package database from its registry, and looks every package up in OSV. The first run over a set of images takes a minute or so; later runs reuse the cache and take a second or two.
 
 > [!NOTE]
-> Docker Hardened Images on `dhi.io` need a login. Without one, run `docker login dhi.io` first, or skip them with `--only official,chainguard,upgrade`. See [Registries and logins](guides/registries.md).
+> Docker Hardened Images on `dhi.io` need a login. Without one, run `docker login dhi.io` first, or skip them with `--only official,chainguard,distroless,upgrade`. See [Registries and logins](guides/registries.md).
 
 ## Read the advice
 
@@ -38,13 +38,13 @@ $ basely advise --only official,chainguard,upgrade
 
 // build stage · build  python:${PY}  (line 3)
   image                                   source            size  crit high  med  low   fix  verdict
-    python:3.12                           current         412 MB    12   91  131   26     8  current
+    python:3.12                           current         412 MB    12   92  149   37     8  current
   → python:3.12-slim                      official         43 MB     0   28   37    7     8  drop-in
-  ◦ cgr.dev/chainguard/python:latest-dev  chainguard      256 MB     0   10    8   15     0  needs changes
+  ◦ cgr.dev/chainguard/python:latest-dev  chainguard      256 MB     0    1    3   14     0  needs changes
     python:3.15-slim                      newer runtime    44 MB     0   27   33    6     2  minor changes
-    python:3.12-alpine                    official         18 MB     1   19   12    1    33  needs changes
+    python:3.12-alpine                    official         18 MB     1   20   12    1    35  needs changes
 
-  python:3.12-slim cuts critical and high advisories from 103 to 28 and shrinks the download from 412 MB to 43 MB.
+  python:3.12-slim cuts critical and high advisories from 104 to 28 and shrinks the download from 412 MB to 43 MB.
   - FROM python:${PY} AS build
   + FROM python:3.12-slim AS build
 
@@ -56,11 +56,11 @@ $ basely advise --only official,chainguard,upgrade
 // final stage  python:${PY}-slim  (line 9)
   image                               source            size  crit high  med  low   fix  verdict
     python:3.12-slim                  current          43 MB     0   28   37    7     8  current
-  → cgr.dev/chainguard/python:latest  chainguard       28 MB     0   10    6    2     0  minor changes
-    python:3.12-alpine                official         18 MB     1   19   12    1    33  minor changes
+  → cgr.dev/chainguard/python:latest  chainguard       28 MB     0    1    1    1     0  minor changes
+    python:3.12-alpine                official         18 MB     1   20   12    1    35  minor changes
     python:3.15-slim                  newer runtime    44 MB     0   27   33    6     2  minor changes
 
-  cgr.dev/chainguard/python:latest cuts critical and high advisories from 28 to 10 and shrinks the download from 43 MB to 28 MB.
+  cgr.dev/chainguard/python:latest cuts critical and high advisories from 28 to 1 and shrinks the download from 43 MB to 28 MB.
   - FROM python:${PY}-slim
   + FROM cgr.dev/chainguard/python:latest
 
@@ -78,7 +78,7 @@ The output is trimmed slightly; advisory counts change from day to day. For each
 3. **The `FROM` diff** is the change to make.
 4. **The notes** explain what's wrong with the current image and what to watch for in the pick. `breaking` means the stage wouldn't build.
 
-Here the build stage can move from the full 412 MB `python:3.12` to `-slim` with no other changes, since its `RUN apt-get` still works. The final stage could move to Chainguard's image, at the cost of a newer Python and pairing the build stage with its `-dev` variant.
+Here the build stage can move from the full 412 MB `python:3.12` to `-slim` with no other changes, since its `RUN apt-get` still works; Chainguard's `-dev` image is the hardened option, but needs the `apt-get` steps rewritten for apk. The final stage moves to Chainguard's image: Basely prefers hardened images, and this one cuts critical and high advisories to 1, at the cost of a newer Python and pairing the build stage with its `-dev` variant. With a `dhi.io` login, Docker Hardened Images join the comparison and `--prefer` picks which vendor to favour.
 
 ## Get a report to share
 

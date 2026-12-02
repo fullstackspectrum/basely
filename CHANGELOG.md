@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Recommendations prefer hardened images: Docker Hardened Images, Chainguard, distroless and your `--with` images. An official image wins only when it's clearly safer than every hardened image that fits: fewer critical and high advisories, and at most three quarters of the risk. When the hardened images would break the stage, the best of them is offered as worth the changes.
+- `--prefer auto|dhi|chainguard|distroless|none` picks a vendor to favour, or `none` for the previous risk-only ranking. Also a `prefer` input on the GitHub Action.
+- New source `distroless` (Google's `gcr.io/distroless` images, `nonroot` tags, runtime stages). `--only` accepts `dhi` for `hardened`.
+- New families: Ruby, PHP (keeping the `fpm`, `apache` and `zts` variants), Rust, ASP.NET Core, .NET, nginx, httpd, Caddy, Redis, PostgreSQL, MySQL, MariaDB, MongoDB, BusyBox, and the static and glibc minimal bases. Runtime versions are read from package names too, so Chainguard's `latest` images show which version they'd move you to.
+- Images Basely can't fully check are never recommended. A current image with nothing checked (such as `busybox`) now gets the best checked candidate instead of no advice. When its OS packages couldn't be checked (an rpm distro like `mysql`'s Oracle Linux, or zstd layers on Python < 3.14), its counts show as a floor such as `12+`, and a candidate must beat them. JSON gains `partial`, and `risk` is `null` for such images.
+- Fixed: newer Docker Hardened Images that identify as `ID=dhi` had their OS packages skipped. They're now looked up under the Debian or Alpine release they're built from.
+
 ## 1.0.0 (2026-11-17)
 
 First release. Basely follows semantic versioning: the CLI flags, the `--fail-on` categories, the exit codes, the JSON output and the GitHub Action inputs and outputs only change in a backwards-incompatible way in a new major version.

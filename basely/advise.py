@@ -5,6 +5,11 @@ OSV) and fit (would this stage still build and run on it). Fit problems come in
 two strengths. Breaking ones, like a stage with RUN steps on an image with no
 shell, rule a candidate out of the recommendation. Cautions, like musl instead
 of glibc, are listed but don't.
+
+Hardened images (Docker Hardened Images, Chainguard, distroless) are preferred:
+one that fits the stage is recommended over an official image unless the
+official one is clearly safer. --prefer picks a vendor to favour, or none to
+rank on risk alone.
 """
 
 from __future__ import annotations
@@ -25,6 +30,9 @@ from .registry import Registry
 
 STALE_DAYS = 90
 FAIL_ON_CHOICES = ("fixable", "critical", "better", "root")
+PREFER_CHOICES = ("auto", "dhi", "chainguard", "distroless", "none")
+_PREFER_SOURCE = {"dhi": "hardened", "chainguard": "chainguard", "distroless": "distroless"}
+_VERDICT_ORDER = {"drop-in": 0, "minor changes": 1, "needs changes": 2}
 _MAIN_PLATFORMS = ("linux/amd64", "linux/arm64")
 
 
@@ -37,7 +45,7 @@ class Issue:
 @dataclass
 class Candidate:
     ref: str
-    source: str  # current, official, hardened, chainguard, upgrade, given
+    source: str  # current, official, hardened, chainguard, distroless, upgrade, given
     image: Image | None = None
     error: str = ""
     issues: list[Issue] = field(default_factory=list)
@@ -67,10 +75,9 @@ class StageAdvice:
     def ranked(self) -> list[Candidate]:
         """Current image, then the pick and the alternative, then the rest best
         first, then what couldn't be read."""
-        order = {"drop-in": 0, "minor changes": 1, "needs changes": 2}
         picks = [c for c in (self.recommended, self.alternative) if c]
         rest = sorted((c for c in self.candidates if c.image and c not in picks),
-                      key=lambda c: (order[c.verdict], *_key(c)[1:]))
+                      key=lambda c: (_VERDICT_ORDER[c.verdict], *_key(c)[1:]))
         return [self.current, *picks, *rest] + [c for c in self.candidates if not c.image]
 
 
@@ -108,7 +115,7 @@ def _key(c: Candidate) -> tuple:
     img = c.image
     assert img is not None
     breaking = any(i.level == "breaking" for i in c.issues)
-    return (breaking, img.risk if img.scanned else float("inf"), img.size)
+    return (breaking, img.risk if img.verified else float("inf"), img.size)
 
 
 def _age_days(created: str) -> int | None:
@@ -141,8 +148,10 @@ def assess(stage: Stage, family: Family | None, current: Image, cand: Candidate)
         issues.append(Issue("breaking", f"RUN installs packages with {pm}, but this image {has}"))
 
     other = catalogue.family_for(parse(cand.ref))
-    if family is not None and other is not None and other is not family and not (family.os and other.os):
-        # A Go image offered for a Python stage: comparing runtimes means nothing.
+    if (family is not None and other is not None and other is not family and not (family.os and other.os)
+            and not (family.compiled and other.os)):
+        # A Go image offered for a Python stage: comparing runtimes means nothing. A
+        # minimal base for a compiled binary (distroless static for Go) is the point.
         issues.append(Issue("caution", f"a {other.label} image, not a {family.label} one"))
     elif family is not None:
         if family.os:
@@ -235,10 +244,11 @@ def current_issues(stage: Stage, family: Family | None, cand: Candidate) -> list
 
 class Advisor:
     def __init__(self, registry: Registry, osv: Client, platform: str = "linux/amd64",
-                 include: tuple[str, ...] = ("official", "hardened", "chainguard", "upgrade"),
+                 include: tuple[str, ...] = ("official", "hardened", "chainguard", "distroless", "upgrade"),
                  progress=None, vendor_vex: bool = True,
-                 user_vex: list[vex.Statement] | None = None) -> None:
+                 user_vex: list[vex.Statement] | None = None, prefer: str = "auto") -> None:
         self.registry = registry
+        self.prefer = prefer
         self.osv = osv
         self.platform = platform
         self.include = include
@@ -292,9 +302,9 @@ class Advisor:
                 vex.apply(img, self._vendor_statements(c.ref, img.manifest_digest), "the image's own VEX")
             vex.apply(img, self.user_vex, "your VEX")
 
-    def _upgrade(self, family: Family, version: str, role: str, current_ref: str) -> str:
+    def _upgrade(self, family: Family, version: str, role: str, var: str, current_ref: str) -> str:
         """The newest higher runtime version, as the first official suggestion for it."""
-        templates = family.official.get(role, ())
+        templates = catalogue.templates(family, "official", role, var)
         if not templates:
             return ""
         found = ""
@@ -326,11 +336,12 @@ class Advisor:
                 runtime = catalogue.runtime_version(family, current.image)
                 version = runtime if family.os or not tag_version else tag_version
                 sa.version = catalogue.cut(version, family.precision) if version else ""
-                for s in catalogue.suggestions(family, version, stage.role):
+                var = catalogue.variant(family, ref.tag)
+                for s in catalogue.suggestions(family, version, stage.role, var):
                     if s.source in self.include:
                         plan.append((s.ref, s.source))
                 if "upgrade" in self.include and not family.os:
-                    up = self._upgrade(family, version, stage.role, stage.image)
+                    up = self._upgrade(family, version, stage.role, var, stage.image)
                     if up:
                         plan.append((up, "upgrade"))
             seen = {str(ref)}
@@ -366,7 +377,7 @@ class Advisor:
             for c in sa.candidates:
                 if c.image:
                     c.issues = assess(sa.stage, sa.family, sa.current.image, c)
-            _recommend(sa)
+            _recommend(sa, self.prefer)
         _pair_build_stages([sa for sa, _, _ in plans])
 
         return Advice(source="", platform=self.platform, stages=[sa for sa, _, _ in plans])
@@ -396,24 +407,79 @@ def _better(img: Image, than: Image) -> bool:
     return img.risk < than.risk or (img.risk == than.risk and img.size < than.size * 0.8)
 
 
-def _recommend(sa: StageAdvice) -> None:
-    """Recommend the best drop-in, falling back to the best that needs only
-    minor changes. Offer a candidate that needs more work as the alternative
-    only when it at least halves the risk of the recommendation."""
+def _serious(img: Image) -> int:
+    return img.count("critical") + img.count("high")
+
+
+def _clearly_safer(img: Image, than: Image) -> bool:
+    """Enough to pass over a preferred image: fewer critical and high
+    advisories, and at most three quarters of the risk."""
+    return _serious(img) < _serious(than) and img.risk <= than.risk * 0.75
+
+
+def _tier(c: Candidate, prefer: str) -> int:
+    """0 is the most preferred. Images you name with --with count as preferred:
+    a golden base is the organisation's own hardened image."""
+    if prefer == "none" or c.source == "given":
+        return 0
+    if prefer in _PREFER_SOURCE:
+        if c.source == _PREFER_SOURCE[prefer]:
+            return 0
+        return 1 if c.source in catalogue.HARDENED_SOURCES else 2
+    return 0 if c.source in catalogue.HARDENED_SOURCES else 1
+
+
+def _order(c: Candidate) -> tuple:
+    img = c.image
+    assert img is not None
+    return (_VERDICT_ORDER[c.verdict], img.risk, img.size)
+
+
+def _recommend(sa: StageAdvice, prefer: str = "auto") -> None:
+    """Recommend the best candidate that doesn't break the stage, from the most
+    preferred tier that has one. Within a tier, drop-ins beat minor changes,
+    then lower risk, then smaller size. A less preferred tier wins only with a
+    clearly safer image, and only if it's clearly safer than the safest
+    preferred one too: otherwise that one, though it needs minor changes, is
+    the better answer than leaving the preferred tier.
+
+    Only fully checked candidates qualify. A current image with nothing
+    checked (busybox) sets no bar, so the best of them is recommended. One
+    whose OS packages weren't checked has counts that are a floor: a
+    candidate must beat even those to be known better.
+    """
     cur = sa.current.image
     assert cur is not None
-    if not cur.scanned:
-        return
-    scanned = [c for c in sa.candidates if c.image and c.image.scanned]
+    unverified = not cur.verified
+    checked = [c for c in sa.candidates if c.image and c.image.verified]
 
-    def best(verdicts: tuple[str, ...]) -> Candidate | None:
-        pool = [c for c in scanned if c.verdict in verdicts and _better(c.image, cur)]  # type: ignore[arg-type]
-        return min(pool, key=lambda c: (c.image.risk, c.image.size)) if pool else None  # type: ignore[union-attr]
+    def beats_current(c: Candidate) -> bool:
+        return not cur.scanned or _better(c.image, cur)  # type: ignore[arg-type]
 
-    sa.recommended = best(("drop-in",)) or best(("minor changes",))
+    fits = [c for c in checked if c.verdict != "needs changes" and beats_current(c)]
+    tiers = sorted({_tier(c, prefer) for c in fits})
+    for t in tiers:
+        best = min((c for c in fits if _tier(c, prefer) == t), key=_order)
+        if sa.recommended is None:
+            sa.recommended = best
+        elif _clearly_safer(best.image, sa.recommended.image):  # type: ignore[arg-type]
+            preferred = [c for c in fits if _tier(c, prefer) < t]
+            safest = min(preferred, key=lambda c: (c.image.risk, c.image.size))  # type: ignore[union-attr]
+            sa.recommended = best if _clearly_safer(best.image, safest.image) else safest  # type: ignore[arg-type]
+
+    # The alternative is something that needs more work but pays for it: at
+    # least half the risk of the pick (or of the current image).
     floor = sa.recommended.image if sa.recommended else cur
     assert floor is not None
-    others = [c for c in scanned if c is not sa.recommended and c.verdict != "drop-in"
-              and c.image.risk <= floor.risk * 0.5 and _better(c.image, floor)]  # type: ignore[union-attr]
+    others = [c for c in checked if c is not sa.recommended and c.verdict != "drop-in" and beats_current(c)
+              and (unverified and sa.recommended is None
+                   or c.image.risk <= floor.risk * 0.5 and _better(c.image, floor))]  # type: ignore[union-attr]
+    # When the pick isn't hardened because the hardened images break the stage,
+    # the best of those is the alternative worth showing, if it beats the current image.
+    if prefer != "none" and (sa.recommended is None or sa.recommended.source not in catalogue.HARDENED_SOURCES):
+        hardened = [c for c in checked if c.verdict == "needs changes" and c.source in catalogue.HARDENED_SOURCES
+                    and beats_current(c)]
+        others = hardened or others
     if others:
-        sa.alternative = min(others, key=lambda c: (c.verdict == "needs changes", c.image.risk, c.image.size))  # type: ignore[union-attr]
+        sa.alternative = min(others, key=lambda c: (c.verdict == "needs changes", _tier(c, prefer),
+                                                    c.image.risk, c.image.size))  # type: ignore[union-attr]

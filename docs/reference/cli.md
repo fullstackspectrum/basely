@@ -22,7 +22,8 @@ basely compare IMAGE IMAGE... [options]
 
 | Flag | Default | |
 | --- | --- | --- |
-| `--only LIST` | all | comma-separated sources: `official`, `hardened`, `chainguard`, `upgrade` ([Images and sources](images.md)) |
+| `--only LIST` | all | comma-separated sources: `official`, `hardened` (or `dhi`), `chainguard`, `distroless`, `upgrade` ([Images and sources](images.md)) |
+| `--prefer VENDOR` | `auto` | hardened vendor to favour: `auto`, `dhi`, `chainguard`, `distroless`, or `none` to rank on risk alone ([How Basely decides](how-it-decides.md#ranking)) |
 | `-w`, `--with REF` | | also compare this image, e.g. your own golden base (repeatable) |
 
 ## compare: arguments

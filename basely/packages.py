@@ -232,6 +232,11 @@ def _distro(fs: Filesystem) -> Distro:
         distro_id = "chainguard" if "apk.cgr.dev" in repos else "wolfi" if "wolfi" in repos or "cgr.dev" in repos else ""
     elif distro_id == "wolfi" and "apk.cgr.dev" in repos:
         distro_id = "chainguard"
+    elif distro_id == "dhi":
+        # Newer Docker Hardened Images say ID=dhi, ID_LIKE=debian (or alpine):
+        # Debian's or Alpine's packages, rebuilt, so their advisories apply.
+        like = info.get("ID_LIKE", "").lower().split()
+        distro_id = next((d for d in like if d in ("debian", "alpine")), distro_id)
     return Distro(
         id=distro_id,
         version_id=info.get("VERSION_ID", ""),

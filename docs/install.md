@@ -43,7 +43,7 @@ The container can only use registry logins stored in `~/.docker/config.json` its
 docker run --rm -t -v "$PWD:/data" -v ~/.docker:/docker:ro fullstackspectrum/basely advise
 ```
 
-Without a login, add `--only official,chainguard,upgrade` to skip Docker Hardened Images. See [Registries and logins](guides/registries.md).
+Without a login, add `--only official,chainguard,distroless,upgrade` to skip Docker Hardened Images. See [Registries and logins](guides/registries.md).
 
 ## GitHub Action
 
