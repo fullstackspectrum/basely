@@ -342,6 +342,15 @@ def test_a_hardened_image_that_moves_the_runtime_loses_its_preference():
     assert _advise(current, [(slim, "official"), (clean, "chainguard")]).recommended.ref == \
         "cgr.dev/chainguard/python:latest"
 
+    # The README example: a hardened drop-in that keeps 3.12 isn't passed over for
+    # a version change, even a safer one, nor for its own musl variant.
+    current = image("python:3.12-slim", vulns=vulns(high=28))
+    dhi = _hardened(vulns=vulns(high=19))
+    dhi_alpine = _hardened("dhi.io/python:3.12-alpine", distro="alpine", libc="musl", vulns=vulns(high=3))
+    alpine = image("python:3.12-alpine", distro="alpine", pm="apk", libc="musl", vulns=vulns(critical=1, high=20))
+    sa = _advise(current, [(dhi, "hardened"), (dhi_alpine, "hardened"), (alpine, "official"), (cg, "chainguard")])
+    assert sa.recommended.ref == "dhi.io/python:3.12"
+
 
 def test_distroless_python_only_for_its_own_version():
     refs = lambda v: [s.ref for s in catalogue.suggestions(PYTHON, v, "runtime")]  # noqa: E731

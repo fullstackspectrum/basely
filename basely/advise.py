@@ -474,12 +474,17 @@ def _recommend(sa: StageAdvice, prefer: str = "auto") -> None:
     def tier(c: Candidate) -> int:
         return _tier(c, prefer, _moves_runtime(sa, c))
 
+    unhardened = _tier(Candidate("", "official"), prefer)
     fits = [c for c in checked if c.verdict != "needs changes" and beats_current(c)]
     tiers = sorted({tier(c) for c in fits})
     for t in tiers:
         best = min((c for c in fits if tier(c) == t), key=_order)
         if sa.recommended is None:
             sa.recommended = best
+        elif _moves_runtime(sa, best) and tier(sa.recommended) < unhardened:
+            # A version change can pass an official pick by being clearly safer,
+            # never a hardened image that keeps the stage's runtime.
+            continue
         elif _clearly_safer(best.image, sa.recommended.image):  # type: ignore[arg-type]
             preferred = [c for c in fits if tier(c) < t]
             safest = min(preferred, key=lambda c: (c.image.risk, c.image.size))  # type: ignore[union-attr]
