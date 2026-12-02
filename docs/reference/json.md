@@ -9,7 +9,7 @@ description: The shape of basely advise --json, for scripts and dashboards.
 
 ```json
 {
-  "tool": {"name": "basely", "version": "1.0.0"},
+  "tool": {"name": "basely", "version": "1.1.0"},
   "source": "Dockerfile",
   "platform": "linux/amd64",
   "generated": "2026-12-01T20:37:23Z",
