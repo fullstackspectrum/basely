@@ -43,6 +43,8 @@ The **recommendation** prefers hardened images: Docker Hardened Images, Chaingua
 | `dhi`, `chainguard`, `distroless` | that vendor; then the other hardened images; then the rest |
 | `none` | no groups: the best `drop-in`, or failing that the best with `minor changes` |
 
+When the vendor you prefer has nothing to offer for a stage, Basely says so under the headline: it may have no image for that family (distroless has no nginx), `--only` may leave it out, or its images may not be readable (a missing `docker login dhi.io`). The pick then comes from the other hardened images. When the vendor's images were checked but lost on fit or safety, the table shows why.
+
 A candidate that needs more work is offered as **worth the changes** when it at least halves the risk of the recommendation. When the recommendation isn't a hardened image because the hardened ones would break the stage, the best of those that beats the current image is offered instead.
 
 ### Images Basely can't fully check
