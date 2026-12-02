@@ -19,7 +19,8 @@ Basely suggests alternatives for these base images. `{v}` is the current runtime
 | PHP | `php` (the `-fpm`, `-apache` and `-zts` variants keep their variant) |
 | Rust | `rust` |
 | ASP.NET Core | `mcr.microsoft.com/dotnet/aspnet`, `aspnetcore`, `aspnet-runtime` |
-| .NET | `mcr.microsoft.com/dotnet/runtime`, `mcr.microsoft.com/dotnet/sdk`, `dotnet` |
+| .NET | `mcr.microsoft.com/dotnet/runtime`, `dotnet`, `dotnet-runtime` |
+| .NET SDK | `mcr.microsoft.com/dotnet/sdk`, `dotnet-sdk` |
 | nginx | `nginx`, `nginx-unprivileged` |
 | Apache httpd | `httpd` |
 | Caddy | `caddy` |
@@ -32,8 +33,8 @@ Basely suggests alternatives for these base images. `{v}` is the current runtime
 | Ubuntu | `ubuntu` |
 | Alpine | `alpine`, `alpine-base` |
 | BusyBox | `busybox` |
-| static | `static`, distroless `static-debianNN` |
-| glibc | `glibc-dynamic`, distroless `base-debianNN` and `cc-debianNN` |
+| static | `cgr.dev/chainguard/static`, distroless `static-debianNN` |
+| glibc | `cgr.dev/chainguard/glibc-dynamic`, distroless `base-debianNN` and `cc-debianNN` |
 
 For any other image, Basely still scans the current image and compares it with the images you add with `--with`, but has no suggestions of its own.
 
@@ -71,7 +72,8 @@ Runtime stages get the minimal images; build stages get images with a shell and 
 | Ruby | `ruby:{v}-slim`, `ruby:{v}-alpine` | the same, and `ruby:{v}` |
 | PHP | `php:{v}-{variant}`, `php:{v}-{variant}-alpine` (`cli` by default) | the same |
 | Rust | `rust:{v}-slim` | `rust:{v}-slim`, `rust:{v}-alpine`, `rust:{v}` |
-| ASP.NET Core, .NET | `mcr.microsoft.com/dotnet/aspnet:{v}` or `runtime:{v}`, and `-alpine` | `mcr.microsoft.com/dotnet/sdk:{v}`, and `-alpine` |
+| ASP.NET Core, .NET | `mcr.microsoft.com/dotnet/aspnet:{v}` or `runtime:{v}`, and `-alpine` | the same |
+| .NET SDK | `mcr.microsoft.com/dotnet/sdk:{v}`, and `-alpine` | the same |
 | nginx | `nginx:{v}`, `nginx:{v}-alpine-slim` | `nginx:{v}`, `nginx:{v}-alpine` |
 | httpd, Caddy, Redis, PostgreSQL | `{name}:{v}`, `{name}:{v}-alpine` | the same |
 | MySQL, MariaDB, MongoDB | `{name}:{v}` | the same |
@@ -92,8 +94,9 @@ All on `dhi.io`; build stages get the `-dev` variant of each.
 | Ruby | `ruby:{v}`, `ruby:{v}-alpine` |
 | PHP | `php:{v}`, `php:{v}-alpine`; `php:{v}-fpm` for FPM (build stages: `php:{v}-dev`) |
 | Rust | `rust:{v}` |
-| ASP.NET Core | `aspnetcore:{v}`, `aspnetcore:{v}-alpine` (build stages: `dotnet:{v}-sdk`, `-sdk-alpine`) |
-| .NET | `dotnet:{v}`, `dotnet:{v}-alpine` (build stages: `dotnet:{v}-sdk`, `-sdk-alpine`) |
+| ASP.NET Core | `aspnetcore:{v}`, `aspnetcore:{v}-alpine` (build stages: `aspnetcore:{v}-dev`) |
+| .NET | `dotnet:{v}`, `dotnet:{v}-alpine` (none for build stages) |
+| .NET SDK | `dotnet:{v}-sdk`, `dotnet:{v}-sdk-alpine` (both roles) |
 | nginx, httpd, Caddy, Redis, MySQL, MariaDB | `{name}:{v}` |
 | PostgreSQL | `postgres:{v}`, `postgres:{v}-alpine` |
 | MongoDB | `mongodb:{v}` |
@@ -113,8 +116,9 @@ All under `cgr.dev/chainguard/`.
 | Alpine | `wolfi-base:latest` | `wolfi-base:latest` |
 | Ruby, PHP, nginx, Redis, PostgreSQL, MariaDB, MongoDB | `{name}:latest` (`php:latest-fpm` for FPM) | `{name}:latest-dev` |
 | Rust | `glibc-dynamic:latest` | `rust:latest-dev` |
-| ASP.NET Core | `aspnet-runtime:latest` | `dotnet-sdk:latest` |
-| .NET | `dotnet-runtime:latest` | `dotnet-sdk:latest` |
+| ASP.NET Core | `aspnet-runtime:latest` | `aspnet-runtime:latest-dev` |
+| .NET | `dotnet-runtime:latest` | `dotnet-runtime:latest-dev` |
+| .NET SDK | `dotnet-sdk:latest` | the same |
 | BusyBox, static, glibc | `busybox:latest`, `static:latest`, `glibc-dynamic:latest` | the same |
 
 ### distroless

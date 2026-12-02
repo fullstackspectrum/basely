@@ -113,7 +113,7 @@ basely advise --os-only                            # skip language packages
 | --- | --- |
 | `fixable` | the current image has advisories a rebuild or pull would fix |
 | `critical` | the current image has a critical advisory |
-| `better` | Basely recommends a different image |
+| `better` | Basely recommends a different image, measured against the current image's own counts |
 | `root` | the final image runs as root and the Dockerfile doesn't set `USER` |
 
 Exit codes: `0` passed, `1` a `--fail-on` category occurred, `2` bad usage or an unreadable Dockerfile or image.

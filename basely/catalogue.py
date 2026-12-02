@@ -44,6 +44,7 @@ class Family:
     os: bool = False             # an OS or minimal base rather than a runtime or app
     compiled: bool = False       # ships a binary, so a minimal OS base is a fair runtime
     variants: tuple[str, ...] = ()  # tag variants that change what the image is (fpm, apache)
+    kin: str = ""                # families that are parts of one platform (ASP.NET, .NET, its SDK)
 
 
 _DEBIAN_CODENAMES = {"11": "bullseye", "12": "bookworm", "13": "trixie", "14": "forky"}
@@ -132,26 +133,34 @@ FAMILIES: tuple[Family, ...] = (
         distroless={"runtime": (_CC,)},
         compiled=True,
     ),
+    # A final ASP.NET or .NET stage with RUN steps still ships that runtime, so
+    # its build role gets runtime images with a shell, not the SDK. The SDK is
+    # its own family, related to both for fit checks and build-stage pairing.
     Family(
         "aspnet", "ASP.NET Core", ("dotnet/aspnet", "aspnetcore", "aspnet-runtime"), 2,
-        env="ASPNET_VERSION,DOTNET_VERSION",
-        official={"build": ("mcr.microsoft.com/dotnet/sdk:{v}", "mcr.microsoft.com/dotnet/sdk:{v}-alpine"),
-                  "runtime": ("mcr.microsoft.com/dotnet/aspnet:{v}", "mcr.microsoft.com/dotnet/aspnet:{v}-alpine")},
-        hardened={"build": ("dhi.io/dotnet:{v}-sdk", "dhi.io/dotnet:{v}-sdk-alpine"),
+        env="ASPNET_VERSION,DOTNET_VERSION", kin="dotnet",
+        official=_same("mcr.microsoft.com/dotnet/aspnet:{v}", "mcr.microsoft.com/dotnet/aspnet:{v}-alpine"),
+        hardened={"build": ("dhi.io/aspnetcore:{v}-dev",),
                   "runtime": ("dhi.io/aspnetcore:{v}", "dhi.io/aspnetcore:{v}-alpine")},
-        chainguard={"build": ("cgr.dev/chainguard/dotnet-sdk:latest",),
+        chainguard={"build": ("cgr.dev/chainguard/aspnet-runtime:latest-dev",),
                     "runtime": ("cgr.dev/chainguard/aspnet-runtime:latest",)},
         next_versions="dotnet",
     ),
     Family(
-        "dotnet", ".NET", ("dotnet/runtime", "dotnet/sdk", "dotnet", "dotnet-runtime", "dotnet-sdk"), 2,
-        env="DOTNET_VERSION,DOTNET_SDK_VERSION",
-        official={"build": ("mcr.microsoft.com/dotnet/sdk:{v}", "mcr.microsoft.com/dotnet/sdk:{v}-alpine"),
-                  "runtime": ("mcr.microsoft.com/dotnet/runtime:{v}", "mcr.microsoft.com/dotnet/runtime:{v}-alpine")},
-        hardened={"build": ("dhi.io/dotnet:{v}-sdk", "dhi.io/dotnet:{v}-sdk-alpine"),
-                  "runtime": ("dhi.io/dotnet:{v}", "dhi.io/dotnet:{v}-alpine")},
-        chainguard={"build": ("cgr.dev/chainguard/dotnet-sdk:latest",),
+        "dotnet", ".NET", ("dotnet/runtime", "dotnet", "dotnet-runtime"), 2,
+        env="DOTNET_VERSION", kin="dotnet",
+        official=_same("mcr.microsoft.com/dotnet/runtime:{v}", "mcr.microsoft.com/dotnet/runtime:{v}-alpine"),
+        hardened={"runtime": ("dhi.io/dotnet:{v}", "dhi.io/dotnet:{v}-alpine")},
+        chainguard={"build": ("cgr.dev/chainguard/dotnet-runtime:latest-dev",),
                     "runtime": ("cgr.dev/chainguard/dotnet-runtime:latest",)},
+        next_versions="dotnet",
+    ),
+    Family(
+        "dotnet-sdk", ".NET SDK", ("dotnet/sdk", "dotnet-sdk"), 2,
+        env="DOTNET_SDK_VERSION,DOTNET_VERSION", kin="dotnet",
+        official=_same("mcr.microsoft.com/dotnet/sdk:{v}", "mcr.microsoft.com/dotnet/sdk:{v}-alpine"),
+        hardened=_same("dhi.io/dotnet:{v}-sdk", "dhi.io/dotnet:{v}-sdk-alpine"),
+        chainguard=_same("cgr.dev/chainguard/dotnet-sdk:latest",),
         next_versions="dotnet",
     ),
     # ── Web servers ──
@@ -249,13 +258,13 @@ FAMILIES: tuple[Family, ...] = (
         next_versions="",
     ),
     Family(
-        "static", "static", ("static",), 1, os=True,
+        "static", "static", ("chainguard/static",), 1, os=True,
         chainguard=_same("cgr.dev/chainguard/static:latest",),
         distroless={"runtime": (_STATIC,)},
         next_versions="",
     ),
     Family(
-        "glibc", "glibc", ("glibc-dynamic",), 1, os=True,
+        "glibc", "glibc", ("chainguard/glibc-dynamic",), 1, os=True,
         chainguard=_same("cgr.dev/chainguard/glibc-dynamic:latest",),
         distroless={"runtime": (_CC,)},
         next_versions="",
@@ -266,7 +275,8 @@ _BY_NAME = {name: f for f in FAMILIES for name in f.names}
 
 
 def family_for(ref: ImageRef) -> Family | None:
-    # A path first: mcr.microsoft.com/dotnet/runtime, where "runtime" alone says nothing.
+    # A path first: mcr.microsoft.com/dotnet/runtime, where "runtime" alone says
+    # nothing, and chainguard/static, where "static" alone could be anyone's image.
     path = "/".join(ref.repo.split("/")[-2:])
     if path in _BY_NAME:
         return _BY_NAME[path]
@@ -277,9 +287,14 @@ def family_for(ref: ImageRef) -> Family | None:
     # static-debian12, and base- or cc-debian12 for dynamically linked binaries.
     m = re.match(r"(python3|nodejs|java|static|base|cc)\d*(?:-nossl)?-debian", base)
     if m:
-        return _BY_NAME.get({"java": "jre", "base": "glibc-dynamic", "cc": "glibc-dynamic"}
-                            .get(m.group(1), m.group(1)))
+        return _BY_NAME.get({"java": "jre", "static": "chainguard/static", "base": "chainguard/glibc-dynamic",
+                             "cc": "chainguard/glibc-dynamic"}.get(m.group(1), m.group(1)))
     return None
+
+
+def related(a: Family, b: Family) -> bool:
+    """The same family, or parts of one platform: an SDK build stage for an ASP.NET runtime."""
+    return a is b or bool(a.kin and a.kin == b.kin)
 
 
 def split_tag(tag: str) -> tuple[str, str]:

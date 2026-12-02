@@ -98,7 +98,9 @@ class Advice:
             counts = {
                 "fixable": img.count(status="fixable"),
                 "critical": img.count("critical"),
-                "better": 1 if sa.recommended else 0,
+                # Only a pick measured against the current image's counts gates CI:
+                # busybox gets advice, but "better" isn't proven.
+                "better": 1 if sa.recommended and img.verified else 0,
                 "root": 1 if sa.stage.final and img.runs_as_root and not _sets_user(sa.stage) else 0,
             }
             for kind in kinds:
@@ -148,8 +150,8 @@ def assess(stage: Stage, family: Family | None, current: Image, cand: Candidate)
         issues.append(Issue("breaking", f"RUN installs packages with {pm}, but this image {has}"))
 
     other = catalogue.family_for(parse(cand.ref))
-    if (family is not None and other is not None and other is not family and not (family.os and other.os)
-            and not (family.compiled and other.os)):
+    if (family is not None and other is not None and not catalogue.related(family, other)
+            and not (family.os and other.os) and not (family.compiled and other.os)):
         # A Go image offered for a Python stage: comparing runtimes means nothing. A
         # minimal base for a compiled binary (distroless static for Go) is the point.
         issues.append(Issue("caution", f"a {other.label} image, not a {family.label} one"))
@@ -389,13 +391,19 @@ def _pair_build_stages(stages: list[StageAdvice]) -> None:
     final = next((sa for sa in stages if sa.stage.final), None)
     if final is None or final.family is None:
         return
+    # A .NET build stage runs the SDK while the final stage runs ASP.NET: related
+    # families, so pair on the builder's own family, with the final stage's variant.
+    builder = next((sa.family for sa in stages if not sa.stage.final and sa.family is not None
+                    and catalogue.related(sa.family, final.family)), None)
+    if builder is None:
+        return
+    var = catalogue.variant(builder, parse(final.stage.image).tag)
     for pick in (final.recommended, final.alternative):
         if pick is None or pick.source not in ("hardened", "chainguard"):
             continue
-        dev = next((s.ref for s in catalogue.suggestions(final.family, final.version, "build")
+        dev = next((s.ref for s in catalogue.suggestions(builder, final.version, "build", var)
                     if s.source == pick.source and _same_variant(s.ref, pick.ref)), "")
-        builders = [sa for sa in stages if not sa.stage.final and sa.family is final.family]
-        if dev and builders:
+        if dev:
             pick.issues.append(Issue("caution", f"pair it with {dev} in the build stage, so paths and runtime match"))
 
 
@@ -443,18 +451,19 @@ def _recommend(sa: StageAdvice, prefer: str = "auto") -> None:
     preferred one too: otherwise that one, though it needs minor changes, is
     the better answer than leaving the preferred tier.
 
-    Only fully checked candidates qualify. A current image with nothing
-    checked (busybox) sets no bar, so the best of them is recommended. One
-    whose OS packages weren't checked has counts that are a floor: a
-    candidate must beat even those to be known better.
+    Only fully checked candidates qualify. A current image with no package
+    data at all (busybox) sets no bar, so the best of them is recommended.
+    One Basely only partly read (an rpm distro, or zstd layers it couldn't
+    open) has counts that are a floor: a candidate must beat even those to be
+    known better, since the image itself may well be fine.
     """
     cur = sa.current.image
     assert cur is not None
-    unverified = not cur.verified
+    no_bar = not cur.scanned and not cur.partial
     checked = [c for c in sa.candidates if c.image and c.image.verified]
 
     def beats_current(c: Candidate) -> bool:
-        return not cur.scanned or _better(c.image, cur)  # type: ignore[arg-type]
+        return no_bar or _better(c.image, cur)  # type: ignore[arg-type]
 
     fits = [c for c in checked if c.verdict != "needs changes" and beats_current(c)]
     tiers = sorted({_tier(c, prefer) for c in fits})
@@ -471,14 +480,18 @@ def _recommend(sa: StageAdvice, prefer: str = "auto") -> None:
     # least half the risk of the pick (or of the current image).
     floor = sa.recommended.image if sa.recommended else cur
     assert floor is not None
-    others = [c for c in checked if c is not sa.recommended and c.verdict != "drop-in" and beats_current(c)
-              and (unverified and sa.recommended is None
-                   or c.image.risk <= floor.risk * 0.5 and _better(c.image, floor))]  # type: ignore[union-attr]
-    # When the pick isn't hardened because the hardened images break the stage,
-    # the best of those is the alternative worth showing, if it beats the current image.
-    if prefer != "none" and (sa.recommended is None or sa.recommended.source not in catalogue.HARDENED_SOURCES):
+    no_pick_bar = no_bar and sa.recommended is None
+
+    def beats_floor(c: Candidate) -> bool:
+        return no_pick_bar or (beats_current(c) and _better(c.image, floor))  # type: ignore[arg-type]
+
+    others = [c for c in checked if c is not sa.recommended and c.verdict != "drop-in" and beats_floor(c)
+              and (no_pick_bar or c.image.risk <= floor.risk * 0.5)]  # type: ignore[union-attr]
+    # When the pick isn't a preferred image because the hardened ones break the
+    # stage, the best of those is the alternative worth showing, if it beats the pick.
+    if prefer != "none" and (sa.recommended is None or _tier(sa.recommended, prefer) > 0):
         hardened = [c for c in checked if c.verdict == "needs changes" and c.source in catalogue.HARDENED_SOURCES
-                    and beats_current(c)]
+                    and beats_floor(c)]
         others = hardened or others
     if others:
         sa.alternative = min(others, key=lambda c: (c.verdict == "needs changes", _tier(c, prefer),

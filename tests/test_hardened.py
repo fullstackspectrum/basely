@@ -247,6 +247,90 @@ def test_cli_prefer_and_dhi_alias(monkeypatch):
     assert exit_.value.code == 2
 
 
+def test_unreadable_layers_set_a_bar_and_never_gate_ci():
+    # dhi.io/python on Python < 3.14: every layer zstd, so nothing read, but the
+    # image may be fine. Nothing is recommended in its place.
+    current = _hardened(packages=[], scanned=False)
+    current.partial = True
+    cg = _hardened("cgr.dev/chainguard/python:latest", vulns=vulns(medium=1))
+    sa = _advise(current, [(cg, "chainguard")])
+    assert sa.recommended is None and sa.alternative is None
+
+    # busybox gets its advice, but the CI gate only fires on a measured win.
+    stages = dockerfile.parse("FROM busybox:latest\n")
+    images = {
+        "busybox:latest": image("busybox:latest", distro="", version_id="", pm="", env={}, packages=[]),
+        "cgr.dev/chainguard/busybox:latest": _hardened("cgr.dev/chainguard/busybox:latest", env={}),
+    }
+
+    class PartialOSV(FakeOSV):
+        def scan(self, imgs):
+            for img in imgs:
+                img.scanned = img.ref != "busybox:latest"
+
+    advice = Advisor(FakeRegistry(images), PartialOSV()).advise(stages)
+    assert advice.stages[0].recommended.ref == "cgr.dev/chainguard/busybox:latest"
+    assert advice.triggered({"better"}) == {}
+
+
+def test_hardened_alternative_must_beat_the_pick():
+    current = image(vulns=vulns(critical=2, high=8))
+    slim = image("python:3.12-slim", vulns=vulns(medium=1))
+    alpine = image("python:3.12-alpine", distro="alpine", pm="apk", libc="musl")
+    worse = _hardened(vulns=vulns(high=3))
+    sa = _advise(current, [(slim, "official"), (alpine, "official"), (worse, "hardened")],
+                 text="FROM python:3.12\nRUN pip install x\n")
+    assert sa.recommended.ref == "python:3.12-slim"
+    # Not the hardened image, riskier than the pick: the musl one that halves it.
+    assert sa.alternative.ref == "python:3.12-alpine"
+
+    # A golden base you named is preferred too, so no hardened alternative is forced on it.
+    golden = image("registry.example.com/base/python:3.12", vulns=vulns(medium=1))
+    same = _hardened(vulns=vulns(medium=1))
+    sa = _advise(current, [(golden, "given"), (same, "hardened")], text="FROM python:3.12\nRUN pip install x\n")
+    assert sa.recommended.ref == "registry.example.com/base/python:3.12" and sa.alternative is None
+
+
+def test_pairing_uses_the_builders_family_and_variant():
+    php = "FROM php:8.4-fpm AS build\nRUN composer install\nFROM php:8.4-fpm\nCOPY --from=build /app /app\n"
+    env = {"PHP_VERSION": "8.4.28"}
+    images = {
+        "php:8.4-fpm": image("php:8.4-fpm", env=env, vulns=vulns(critical=5, high=20)),
+        "cgr.dev/chainguard/php:latest-fpm": _hardened("cgr.dev/chainguard/php:latest-fpm", env=env),
+    }
+    (_, final) = Advisor(FakeRegistry(images), FakeOSV()).advise(dockerfile.parse(php)).stages
+    assert final.recommended.ref == "cgr.dev/chainguard/php:latest-fpm"
+    assert any("pair it with cgr.dev/chainguard/php:latest-fpm-dev" in i.text for i in final.recommended.issues)
+
+    dotnet = ("FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build\nRUN dotnet publish\n"
+              "FROM mcr.microsoft.com/dotnet/aspnet:8.0\nCOPY --from=build /out /app\n")
+    env = {"ASPNET_VERSION": "8.0.11", "DOTNET_VERSION": "8.0.11", "DOTNET_SDK_VERSION": "8.0.416"}
+    images = {
+        "mcr.microsoft.com/dotnet/sdk:8.0": image("mcr.microsoft.com/dotnet/sdk:8.0", env=env),
+        "mcr.microsoft.com/dotnet/aspnet:8.0": image("mcr.microsoft.com/dotnet/aspnet:8.0", env=env,
+                                                     vulns=vulns(high=10)),
+        "dhi.io/aspnetcore:8.0": _hardened("dhi.io/aspnetcore:8.0", env=env),
+    }
+    (_, final) = Advisor(FakeRegistry(images), FakeOSV()).advise(dockerfile.parse(dotnet)).stages
+    assert final.recommended.ref == "dhi.io/aspnetcore:8.0"
+    assert any("pair it with dhi.io/dotnet:8.0-sdk in the build stage" in i.text for i in final.recommended.issues)
+
+
+def test_aspnet_stage_with_run_gets_runtime_images_not_the_sdk():
+    aspnet = catalogue.family_for(parse("mcr.microsoft.com/dotnet/aspnet:8.0"))
+    build = [s.ref for s in catalogue.suggestions(aspnet, "8.0.11", "build")]
+    assert "mcr.microsoft.com/dotnet/aspnet:8.0" in build and "dhi.io/aspnetcore:8.0-dev" in build
+    assert not any("sdk" in ref for ref in build)
+    sdk = catalogue.family_for(parse("mcr.microsoft.com/dotnet/sdk:8.0"))
+    assert sdk.key == "dotnet-sdk" and catalogue.related(sdk, aspnet)
+
+
+def test_static_is_matched_by_vendor_path_only():
+    assert catalogue.family_for(parse("ghcr.io/acme/static:1.4")) is None
+    assert catalogue.family_for(parse("cgr.dev/chainguard/static")).key == "static"
+    assert catalogue.family_for(parse("example.com/glibc-dynamic")) is None
+
+
 def test_partial_survives_the_image_cache():
     from basely.registry import _image_from_cache, _image_to_cache
 
