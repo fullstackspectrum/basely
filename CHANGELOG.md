@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 (2026-12-02)
 
 - Recommendations prefer hardened images: Docker Hardened Images, Chainguard, distroless and your `--with` images. An official image wins only when it's clearly safer than every hardened image that fits: fewer critical and high advisories, and at most three quarters of the risk. A hardened image that would change the runtime version loses its preference. When the hardened images would break the stage, the best of them is offered as worth the changes.
 - `--prefer auto|dhi|chainguard|distroless|none` picks a vendor to favour, or `none` for the previous risk-only ranking. Also a `prefer` input on the GitHub Action.

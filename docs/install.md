@@ -53,5 +53,5 @@ No install needed: the Action installs Basely from PyPI on the runner, with Pyth
 
 ```console
 $ basely --version
-basely 1.0.0
+basely 1.1.0
 ```
