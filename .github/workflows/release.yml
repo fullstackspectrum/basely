@@ -112,6 +112,24 @@ jobs:
           git tag -f "$major" "$GITHUB_SHA"
           git push -f origin "refs/tags/$major"
 
+  # fullstackspectrum.com/docs/basely builds from the latest release tag. Ask the
+  # website to rebuild now rather than at its daily run. A missing token only
+  # warns: the docs catch up the next morning, and the release itself is done.
+  docs:
+    needs: [build, pypi]
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rebuild the website docs
+        env:
+          GH_TOKEN: ${{ secrets.DOCS_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::DOCS_DISPATCH_TOKEN isn't set, so the docs site rebuilds at its daily run instead"
+            exit 0
+          fi
+          gh api -X POST repos/fullstackspectrum/fullstackspectrum-website/dispatches -f event_type=docs
+
   homebrew:
     needs: [build, pypi]
     if: ${{ !github.event.release.prerelease }}
