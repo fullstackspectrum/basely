@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, dockerfile, vex
-from .advise import FAIL_ON_CHOICES, Advice, Advisor
+from .advise import FAIL_ON_CHOICES, PREFER_CHOICES, Advice, Advisor
 from .cache import Cache
 from .dockerfile import Stage
 from .errors import BaselyError
@@ -23,7 +23,8 @@ from .render import to_json, to_markdown, to_text, use_colour
 # 2 bad usage, an unreadable Dockerfile or an image that can't be read.
 EXIT_OK, EXIT_GATED, EXIT_ERROR = 0, 1, 2
 
-SOURCES = ("official", "hardened", "chainguard", "upgrade")
+SOURCES = ("official", "hardened", "chainguard", "distroless", "upgrade")
+_SOURCE_ALIASES = {"dhi": "hardened"}
 
 
 def _fail_on(value: str) -> set[str]:
@@ -37,7 +38,8 @@ def _fail_on(value: str) -> set[str]:
 
 
 def _sources(value: str) -> tuple[str, ...]:
-    picked = tuple(v.strip().lower() for v in value.split(",") if v.strip())
+    names = (v.strip().lower() for v in value.split(","))
+    picked = tuple(_SOURCE_ALIASES.get(n, n) for n in names if n)
     unknown = set(picked) - set(SOURCES)
     if unknown:
         raise argparse.ArgumentTypeError(
@@ -59,9 +61,19 @@ REPO = "https://github.com/fullstackspectrum/basely"
 ADVISE_EPILOG = """\
 sources:
   official              Docker Official Images: -slim, -alpine and the full image
-  hardened              Docker Hardened Images on dhi.io (needs docker login dhi.io)
+  hardened (or dhi)     Docker Hardened Images on dhi.io (needs docker login dhi.io)
   chainguard            Chainguard's free images on cgr.dev (latest only)
+  distroless            Google's distroless images on gcr.io (nonroot tags)
   upgrade               the newest release of the same runtime (Python 3.12 → 3.14)
+
+prefer:
+  auto                  any hardened image (dhi, chainguard, distroless) over official ones
+  dhi                   Docker Hardened Images first, then other hardened images
+  chainguard            Chainguard first, then other hardened images
+  distroless            distroless first, then other hardened images
+  none                  no preference: lowest risk, then smallest, wins
+  An official image still wins when, against every preferred image that fits,
+  it has fewer critical and high advisories and at most three quarters of the risk.
 
 fail-on categories:
   fixable               the current image has advisories a rebuild or pull would fix
@@ -79,6 +91,7 @@ examples:
   $ basely advise services/api/Dockerfile --html advice.html
   $ basely advise --image python:3.12                   # no Dockerfile needed
   $ basely advise --only official,hardened --fail-on better
+  $ basely advise --prefer chainguard
   $ basely advise --with registry.example.com/base/python:3.12
 """
 
@@ -258,6 +271,8 @@ def build_parser() -> argparse.ArgumentParser:
     cands = a.add_argument_group("candidates")
     cands.add_argument("--only", type=_sources, default=SOURCES, metavar="LIST",
                        help="comma-separated sources to suggest from (default: all, see below)")
+    cands.add_argument("--prefer", choices=PREFER_CHOICES, default="auto", metavar="VENDOR",
+                       help="hardened vendor to favour: auto (default), dhi, chainguard, distroless or none")
     cands.add_argument("-w", "--with", dest="extra", action="append", default=[], metavar="REF",
                        help="also compare this image, e.g. your own golden base (repeatable)")
     _common(a, gate=True)
@@ -325,7 +340,7 @@ def run(args: argparse.Namespace) -> int:
     user_vex = [st for path in args.vex for st in vex.load_file(path)]
     registry = Registry(cache, languages=not args.os_only)
     advisor = Advisor(registry, Client(cache), platform=args.platform, include=include, progress=progress,
-                      vendor_vex=not args.no_vex, user_vex=user_vex)
+                      vendor_vex=not args.no_vex, user_vex=user_vex, prefer=getattr(args, "prefer", "auto"))
     advice: Advice = advisor.advise(stages, extra)
     advice.source = source
     if args.title == "" and args.command == "compare":

@@ -33,13 +33,29 @@ Candidates are ranked by severity-weighted advisories, then size:
 | medium | 2 |
 | low and unscored | 1 |
 
-The **recommendation** is the best `drop-in`, or failing that the best with `minor changes`, and only if it beats the current image. A candidate that breaks the stage is never the recommendation.
+The **recommendation** prefers hardened images: Docker Hardened Images, Chainguard and distroless, plus any image you add with `--with`. Among the candidates that won't break the stage and beat the current image, Basely takes the best from the most preferred group: `drop-in` before `minor changes`, then lower risk, then smaller size. A less preferred image (an official one, say) takes over only when it's **clearly safer**: fewer critical and high advisories, and at most three quarters of the risk. It must be clearly safer than the safest preferred image too; if it isn't, that safest preferred image is recommended, even if it needs minor changes. A hardened image that moves the runtime to another version (Chainguard's `latest` Python for a 3.12 stage) loses its preference and ranks below official images, so it's recommended only when it's clearly safer than them. A candidate that breaks the stage is never the recommendation.
 
-A candidate that needs more work is offered as **worth the changes** when it at least halves the risk of the recommendation.
+`--prefer` sets the groups:
+
+| `--prefer` | Most preferred first |
+| --- | --- |
+| `auto` (default) | any hardened image; then official images and newer runtimes |
+| `dhi`, `chainguard`, `distroless` | that vendor; then the other hardened images; then the rest |
+| `none` | no groups: the best `drop-in`, or failing that the best with `minor changes` |
+
+A candidate that needs more work is offered as **worth the changes** when it at least halves the risk of the recommendation. When the recommendation isn't a hardened image because the hardened ones would break the stage, the best of those that beats the current image is offered instead.
+
+### Images Basely can't fully check
+
+Some images have no package database Basely can read: `busybox` ships none, and Oracle Linux (the `mysql` image) and Photon OS use rpm. Their counts would only show what Basely couldn't see, so:
+
+- An image with nothing checked shows `–` in the table. One whose language packages were checked but not its OS packages shows its counts as a floor, such as `12+`.
+- Neither is ever recommended.
+- When the **current** image had nothing checked, there's nothing to beat, so Basely recommends the best fully checked candidate, ranked as above. When only its OS packages went unchecked, its counts are a floor: a candidate must beat even those to be recommended.
 
 ## What's counted
 
-- **OS packages** from the image's package database (dpkg, including distroless's `status.d`, and apk), looked up in OSV under the distro's own ecosystem: Debian, Ubuntu, Alpine, Wolfi and Chainguard. Backported fixes therefore count as fixed.
+- **OS packages** from the image's package database (dpkg, including distroless's `status.d`, and apk), looked up in OSV under the distro's own ecosystem: Debian, Ubuntu, Alpine, Wolfi and Chainguard. Docker Hardened Images that identify as `dhi` are looked up under the distro they're built from. Backported fixes therefore count as fixed.
 - **Language packages:** Python `site-packages` (dist-info and egg-info), `node_modules`, the build info embedded in Go binaries (modules and the Go standard library), `pom.properties` in JARs (nested Spring Boot and WAR JARs too) and RubyGems specifications. Anything the distro's package manager installed is skipped, because its advisories already cover it. `--os-only` turns this off.
 
 Each advisory is **fixable** (a fixed version exists that the image doesn't have), **unfixed**, or **under investigation**.

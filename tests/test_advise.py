@@ -18,7 +18,13 @@ def test_family_lookup():
     assert catalogue.family_for(parse("openjdk:17")).key == "java"
     assert catalogue.family_for(parse("gcr.io/distroless/python3-debian12")) is PYTHON
     assert catalogue.family_for(parse("gcr.io/distroless/java21-debian12")).key == "java"
-    assert catalogue.family_for(parse("redis:7")) is None
+    assert catalogue.family_for(parse("redis:7")).key == "redis"
+    assert catalogue.family_for(parse("mcr.microsoft.com/dotnet/aspnet:8.0")).key == "aspnet"
+    assert catalogue.family_for(parse("mcr.microsoft.com/dotnet/runtime:8.0")).key == "dotnet"
+    assert catalogue.family_for(parse("gcr.io/distroless/static-debian13")).key == "static"
+    assert catalogue.family_for(parse("gcr.io/distroless/cc-debian13")).key == "glibc"
+    assert catalogue.family_for(parse("nginxinc/nginx-unprivileged")).key == "nginx"
+    assert catalogue.family_for(parse("example.com/team/runtime")) is None
 
 
 def test_split_tag():

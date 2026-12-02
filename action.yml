@@ -13,7 +13,10 @@ inputs:
     description: Advise on this image instead of a Dockerfile.
     default: ""
   only:
-    description: Comma-separated sources to suggest from (official, hardened, chainguard, upgrade). Empty means all.
+    description: Comma-separated sources to suggest from (official, hardened or dhi, chainguard, distroless, upgrade). Empty means all.
+    default: ""
+  prefer:
+    description: Hardened vendor to favour (auto, dhi, chainguard, distroless) or none to rank on risk alone. Empty means auto.
     default: ""
   platform:
     description: Platform to compare.
@@ -74,6 +77,7 @@ runs:
         DOCKERFILE: ${{ inputs.dockerfile }}
         IMAGE: ${{ inputs.image }}
         ONLY: ${{ inputs.only }}
+        PREFER: ${{ inputs.prefer }}
         PLATFORM: ${{ inputs.platform }}
         FAIL_ON: ${{ inputs.fail-on }}
         VEX: ${{ inputs.vex }}
@@ -90,6 +94,7 @@ runs:
         args=(advise --platform "$PLATFORM" --html "$HTML" --markdown "$MD" --json "$JSON")
         if [ -n "$IMAGE" ]; then args+=(--image "$IMAGE"); else args+=("$DOCKERFILE"); fi
         [ -n "$ONLY" ] && args+=(--only "$ONLY")
+        [ -n "$PREFER" ] && args+=(--prefer "$PREFER")
         [ -n "$FAIL_ON" ] && args+=(--fail-on "$FAIL_ON")
         [ -n "$VEX" ] && args+=(--vex "$VEX")
         [ "$OS_ONLY" = "true" ] && args+=(--os-only)

@@ -2,7 +2,7 @@
 
 **A better base image, with the evidence.**
 
-Basely compares each `FROM` in a Dockerfile with official slim and Alpine variants, Docker Hardened Images, Chainguard images and newer runtimes. It reports vulnerabilities from OSV, size, and whether each candidate fits the stage, then recommends the best one that won't break your build.
+Basely compares each `FROM` in a Dockerfile with official slim and Alpine variants, Docker Hardened Images, Chainguard and distroless images, and newer runtimes. It reports vulnerabilities from OSV, size, and whether each candidate fits the stage, then recommends the best one that won't break your build, preferring hardened images.
 
 Source, docs and issues: https://github.com/fullstackspectrum/basely
 
@@ -26,7 +26,7 @@ Docker Hardened Images need a login. The container reads logins stored inline in
 docker run --rm -t -v "$PWD:/data" -v ~/.docker:/docker:ro fullstackspectrum/basely advise
 ```
 
-Without one, add `--only official,chainguard`.
+Without one, add `--only official,chainguard,distroless,upgrade`.
 
 ## Tags
 

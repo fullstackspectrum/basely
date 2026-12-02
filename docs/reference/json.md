@@ -53,8 +53,9 @@ description: The shape of basely advise --json, for scripts and dashboards.
 | `distro` | `id`, `versionId` and OSV `ecosystem` |
 | `runtime` | e.g. `Python 3.12.16` |
 | `packages`, `languagePackages` | how many were found |
-| `scanned` | `false` when the layers couldn't be read |
-| `risk` | the severity-weighted score used for ranking |
+| `scanned` | `false` when nothing could be looked up: no package database, or the layers couldn't be read |
+| `partial` | `true` when the OS packages weren't checked (an rpm distro, no OSV feed, or zstd layers on Python < 3.14), so the counts are a floor |
+| `risk` | the severity-weighted score used for ranking, or `null` when `scanned` is `false` or `partial` is `true` |
 | `vulnerabilities` | counts: `critical`, `high`, `medium`, `low`, `unknown`, `fixable`, `unfixed`, `investigating`, `total`, `inLanguagePackages`, `ignored`, `vexSuppressed` |
 | `vexSources` | where applied VEX came from |
 | `advisories` | each with `id`, `advisory`, `ecosystem`, `package`, `version`, `severity`, `score`, `status` and `fixedVersion` |

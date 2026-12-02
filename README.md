@@ -11,13 +11,13 @@
 
 **A better base image, with the evidence.**
 
-Point Basely at a Dockerfile and it compares each `FROM` with the alternatives: official `-slim` and `-alpine` variants, [Docker Hardened Images](https://dhi.io), [Chainguard](https://images.chainguard.dev) images, and newer releases of the same runtime. For every candidate it reports:
+Point Basely at a Dockerfile and it compares each `FROM` with the alternatives: official `-slim` and `-alpine` variants, [Docker Hardened Images](https://dhi.io), [Chainguard](https://images.chainguard.dev) and [distroless](https://github.com/GoogleContainerTools/distroless) images, and newer releases of the same runtime. It knows language runtimes (Python, Node.js, Go, Java, Ruby, PHP, Rust, .NET), web servers and datastores (nginx, httpd, Caddy, Redis, PostgreSQL, MySQL, MariaDB, MongoDB) and OS bases. For every candidate it reports:
 
 - **Vulnerabilities**, by severity, from [OSV](https://osv.dev): the distro's own advisory feed for OS packages, so backported fixes count as fixed, plus the language packages the image ships (pip, npm, Go modules and the Go standard library, Maven JARs, gems). Where the image publishes VEX, advisories its vendor rules out are left out.
 - **Size**, as the compressed download.
 - **Fit with your Dockerfile.** A build stage with `RUN apt-get` needs a shell and apt, so a distroless image or an Alpine one would break it. Basely checks that, along with glibc versus musl, runtime version, user, platforms and image age.
 
-Then it recommends the best image that won't break the stage, shows the `FROM` line to change, and offers a stronger option that's worth some changes when there is one.
+Then it recommends the best image that won't break the stage, preferring hardened images, shows the `FROM` line to change, and offers a stronger option that's worth some changes when there is one.
 
 Basely never pulls an image. It reads manifests and package databases straight from the registry, using your existing `docker login`. It has no runtime dependencies and needs Python 3.10 or later, or 3.14 to read the zstd-compressed layers Docker Hardened Images use.
 
@@ -38,7 +38,7 @@ Or run the container image from the directory that holds your Dockerfile:
 docker run --rm -t -v "$PWD:/data" fullstackspectrum/basely advise
 ```
 
-The container can only use registry logins stored in `~/.docker/config.json` itself (mount it with `-v ~/.docker:/docker:ro`), not ones kept in a credential helper such as Docker Desktop's. Without a login, add `--only official,chainguard` to skip Docker Hardened Images.
+The container can only use registry logins stored in `~/.docker/config.json` itself (mount it with `-v ~/.docker:/docker:ro`), not ones kept in a credential helper such as Docker Desktop's. Without a login, add `--only official,chainguard,distroless,upgrade` to skip Docker Hardened Images.
 
 ## Usage
 
@@ -69,6 +69,7 @@ Include your own golden images, or narrow the sources:
 ```bash
 basely advise --with registry.example.com/base/python:3.12
 basely advise --only official,hardened
+basely advise --prefer chainguard                  # favour one hardened vendor (or none)
 basely advise --platform linux/arm64
 basely advise --vex our-exceptions.openvex.json    # apply your own VEX
 basely advise --os-only                            # skip language packages
@@ -87,7 +88,9 @@ basely advise --os-only                            # skip language packages
 | needs changes | Would break the stage: no shell under `RUN`, or a different package manager |
 | unavailable | Couldn't be read: not found, or needs a login |
 
-**Ranking.** Candidates are ranked by severity-weighted advisories (critical 10, high 5, medium 2, low and unscored 1), then size. The recommendation is the best drop-in, or failing that the best with minor changes, and only if it beats the current image. A candidate that needs more work is offered as *worth the changes* when it at least halves the risk.
+**Ranking.** Candidates are ranked by severity-weighted advisories (critical 10, high 5, medium 2, low and unscored 1), then size. The recommendation prefers hardened images (Docker Hardened Images, Chainguard, distroless and your `--with` images). It is the best of them that won't break the stage and beats the current image, drop-ins first. An official image takes over only when it's clearly safer (fewer critical and high advisories and at most three quarters of the risk) than every preferred image that fits. `--prefer dhi|chainguard|distroless` favours one vendor; `--prefer none` ranks on risk alone. A candidate that needs more work is offered as *worth the changes* when it at least halves the risk, or when the pick isn't hardened because the hardened images would break the stage.
+
+**Images Basely can't fully check**, such as `busybox` (no package database) or rpm-based `mysql`, are never recommended. When the current image had nothing checked, Basely recommends the best fully checked candidate; when only its OS packages went unchecked, a candidate must beat the counts it could see.
 
 **What's counted.**
 
@@ -110,7 +113,7 @@ basely advise --os-only                            # skip language packages
 | --- | --- |
 | `fixable` | the current image has advisories a rebuild or pull would fix |
 | `critical` | the current image has a critical advisory |
-| `better` | Basely recommends a different image |
+| `better` | Basely recommends a different image, measured against the current image's own counts |
 | `root` | the final image runs as root and the Dockerfile doesn't set `USER` |
 
 Exit codes: `0` passed, `1` a `--fail-on` category occurred, `2` bad usage or an unreadable Dockerfile or image.

@@ -15,6 +15,7 @@ SOURCE_LABELS = {
     "official": "official",
     "hardened": "docker hardened",
     "chainguard": "chainguard",
+    "distroless": "distroless",
     "upgrade": "newer runtime",
     "given": "given",
 }
@@ -30,6 +31,14 @@ def size_label(n: int) -> str:
 
 def serious(img: Image) -> int:
     return img.count("critical") + img.count("high")
+
+
+def count_label(img: Image, n: int) -> str:
+    """A count for a table cell: – when nothing was checked, and a floor (12+)
+    when the OS packages weren't."""
+    if not img.scanned:
+        return "–"
+    return f"{n}+" if img.partial else str(n)
 
 
 def runtime_label(sa: StageAdvice, img: Image) -> str:
@@ -56,8 +65,17 @@ def headline(sa: StageAdvice) -> str:
     cur = sa.current.image
     if cur is None:
         return f"Couldn't read {sa.current.ref}: {sa.current.error}"
-    if not cur.scanned:
-        return "Vulnerabilities couldn't be checked for this image, so there's no recommendation."
+    if not cur.verified:
+        what = "This image's OS packages couldn't be checked" if cur.scanned else \
+            "Vulnerabilities couldn't be checked for this image"
+        pick = sa.recommended or sa.alternative
+        if pick is None or pick.image is None:
+            return f"{what}, so there's no recommendation."
+        n = serious(pick.image)
+        advisories = f"{n} critical or high advisor{'y' if n == 1 else 'ies'}"
+        if pick is sa.recommended:
+            return f"{what}; {pick.ref} can be, and has {advisories}."
+        return f"{what}; {pick.ref} can be, and has {advisories}, but needs changes to the stage."
     rec = sa.recommended
     if rec is None or rec.image is None:
         if sa.alternative and sa.alternative.image:
@@ -101,7 +119,8 @@ def _candidate_json(sa: StageAdvice, c: Candidate) -> dict:
             "packages": len([p for p in img.packages if not p.ecosystem]),
             "languagePackages": len(img.language_packages),
             "scanned": img.scanned,
-            "risk": img.risk if img.scanned else None,
+            "partial": img.partial,
+            "risk": img.risk if img.verified else None,
             "vulnerabilities": {
                 **{s: img.count(s) for s in SEVERITIES},
                 **{s: img.count(status=s) for s in ("fixable", "unfixed", "investigating")},
@@ -202,8 +221,8 @@ def to_text(advice: Advice, colour: bool = False, verbose: bool = False) -> str:
             if img is None:
                 rows.append((label, SOURCE_LABELS[cand.source], "", [], "", "unavailable", cand))
                 continue
-            counts = [str(img.count(s)) if img.scanned else "–" for s in SEVERITIES[:4]]
-            fix = str(img.count(status="fixable")) if img.scanned else "–"
+            counts = [count_label(img, img.count(s)) for s in SEVERITIES[:4]]
+            fix = count_label(img, img.count(status="fixable"))
             verdict = "current" if cand.source == "current" else cand.verdict
             rows.append((label, SOURCE_LABELS[cand.source], size_label(img.size), counts, fix, verdict, cand))
 
@@ -293,8 +312,8 @@ def to_markdown(advice: Advice, title: str = "") -> str:
             if img is None:
                 out.append(f"| {name} | {SOURCE_LABELS[cand.source]} | | | | | | | unavailable: {_md(cand.error)} |")
                 continue
-            nums = [str(img.count(s)) if img.scanned else "–" for s in SEVERITIES[:4]]
-            fix = str(img.count(status="fixable")) if img.scanned else "–"
+            nums = [count_label(img, img.count(s)) for s in SEVERITIES[:4]]
+            fix = count_label(img, img.count(status="fixable"))
             verdict = "current" if cand.source == "current" else cand.verdict
             out.append(f"| {name} | {SOURCE_LABELS[cand.source]} | {size_label(img.size)} | "
                        f"{' | '.join(nums)} | {fix} | {verdict} |")

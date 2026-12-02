@@ -88,7 +88,14 @@ class Client:
             distro_eco = image.distro.ecosystem
             os_packages = [p for p in image.packages if not p.ecosystem]
             if os_packages and not distro_eco:
+                image.partial = True
                 image.warnings.append(f"OSV has no advisories for {image.distro.label}, "
+                                      "so its OS packages weren't checked")
+            elif image.distro.id and not os_packages:
+                # An rpm database (Oracle Linux, Photon) or a chisel manifest: a
+                # clean count here would only mean Basely couldn't look.
+                image.partial = True
+                image.warnings.append(f"no {image.distro.label} package database Basely can read, "
                                       "so its OS packages weren't checked")
             # Several binaries share a source package; ask about each source once.
             by_eco: dict[str, dict[tuple[str, str], Package]] = {}
