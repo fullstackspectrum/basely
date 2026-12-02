@@ -425,16 +425,22 @@ def _clearly_safer(img: Image, than: Image) -> bool:
     return _serious(img) < _serious(than) and img.risk <= than.risk * 0.75
 
 
-def _tier(c: Candidate, prefer: str) -> int:
+def _tier(c: Candidate, prefer: str, moves_runtime: bool = False) -> int:
     """0 is the most preferred. Images you name with --with count as preferred:
-    a golden base is the organisation's own hardened image."""
+    a golden base is the organisation's own hardened image. A hardened image
+    that moves the runtime (Chainguard's latest Python for a 3.12 stage) loses
+    its preference: being hardened shouldn't carry a version change that
+    native extensions may not survive. It can still win by being clearly safer."""
     if prefer == "none" or c.source == "given":
         return 0
+    unhardened = 2 if prefer in _PREFER_SOURCE else 1
+    if c.source not in catalogue.HARDENED_SOURCES:
+        return unhardened
+    if moves_runtime:
+        return unhardened + 1  # below official images, which it passes only by being clearly safer
     if prefer in _PREFER_SOURCE:
-        if c.source == _PREFER_SOURCE[prefer]:
-            return 0
-        return 1 if c.source in catalogue.HARDENED_SOURCES else 2
-    return 0 if c.source in catalogue.HARDENED_SOURCES else 1
+        return 0 if c.source == _PREFER_SOURCE[prefer] else 1
+    return 0
 
 
 def _order(c: Candidate) -> tuple:
@@ -465,14 +471,17 @@ def _recommend(sa: StageAdvice, prefer: str = "auto") -> None:
     def beats_current(c: Candidate) -> bool:
         return no_bar or _better(c.image, cur)  # type: ignore[arg-type]
 
+    def tier(c: Candidate) -> int:
+        return _tier(c, prefer, _moves_runtime(sa, c))
+
     fits = [c for c in checked if c.verdict != "needs changes" and beats_current(c)]
-    tiers = sorted({_tier(c, prefer) for c in fits})
+    tiers = sorted({tier(c) for c in fits})
     for t in tiers:
-        best = min((c for c in fits if _tier(c, prefer) == t), key=_order)
+        best = min((c for c in fits if tier(c) == t), key=_order)
         if sa.recommended is None:
             sa.recommended = best
         elif _clearly_safer(best.image, sa.recommended.image):  # type: ignore[arg-type]
-            preferred = [c for c in fits if _tier(c, prefer) < t]
+            preferred = [c for c in fits if tier(c) < t]
             safest = min(preferred, key=lambda c: (c.image.risk, c.image.size))  # type: ignore[union-attr]
             sa.recommended = best if _clearly_safer(best.image, safest.image) else safest  # type: ignore[arg-type]
 
@@ -489,10 +498,21 @@ def _recommend(sa: StageAdvice, prefer: str = "auto") -> None:
               and (no_pick_bar or c.image.risk <= floor.risk * 0.5)]  # type: ignore[union-attr]
     # When the pick isn't a preferred image because the hardened ones break the
     # stage, the best of those is the alternative worth showing, if it beats the pick.
-    if prefer != "none" and (sa.recommended is None or _tier(sa.recommended, prefer) > 0):
+    if prefer != "none" and (sa.recommended is None or tier(sa.recommended) > 0):
         hardened = [c for c in checked if c.verdict == "needs changes" and c.source in catalogue.HARDENED_SOURCES
                     and beats_floor(c)]
         others = hardened or others
     if others:
-        sa.alternative = min(others, key=lambda c: (c.verdict == "needs changes", _tier(c, prefer),
+        sa.alternative = min(others, key=lambda c: (c.verdict == "needs changes", tier(c),
                                                     c.image.risk, c.image.size))  # type: ignore[union-attr]
+
+
+def _moves_runtime(sa: StageAdvice, c: Candidate) -> bool:
+    """The candidate ships another runtime version than the current image: Python
+    3.15 for 3.12. OS bases have no runtime to move."""
+    family, cur, img = sa.family, sa.current.image, c.image
+    if family is None or family.os or cur is None or img is None:
+        return False
+    before = catalogue.cut(catalogue.runtime_version(family, cur), family.precision)
+    after = catalogue.cut(catalogue.runtime_version(family, img), family.precision)
+    return bool(before and after and before != after)

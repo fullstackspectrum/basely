@@ -331,6 +331,36 @@ def test_static_is_matched_by_vendor_path_only():
     assert catalogue.family_for(parse("example.com/glibc-dynamic")) is None
 
 
+def test_a_hardened_image_that_moves_the_runtime_loses_its_preference():
+    current = image(vulns=vulns(high=10))
+    slim = image("python:3.12-slim", vulns=vulns(high=1))
+    cg = _hardened("cgr.dev/chainguard/python:latest", env={"PYTHON_VERSION": "3.15.2"}, vulns=vulns(high=1))
+    sa = _advise(current, [(slim, "official"), (cg, "chainguard")])
+    assert sa.recommended.ref == "python:3.12-slim"
+    # Clearly safer still wins, version change and all.
+    clean = _hardened("cgr.dev/chainguard/python:latest", env={"PYTHON_VERSION": "3.15.2"})
+    assert _advise(current, [(slim, "official"), (clean, "chainguard")]).recommended.ref == \
+        "cgr.dev/chainguard/python:latest"
+
+
+def test_distroless_python_only_for_its_own_version():
+    refs = lambda v: [s.ref for s in catalogue.suggestions(PYTHON, v, "runtime")]  # noqa: E731
+    assert "gcr.io/distroless/python3-debian13:nonroot" not in refs("3.12.7")
+    assert "gcr.io/distroless/python3-debian13:nonroot" in refs("3.13.5")
+
+
+def test_html_header_shows_a_floor_for_partial_images():
+    from basely.html import to_html
+
+    current = image("mysql:8.4", vulns=vulns(critical=1, high=2))
+    current.partial = True
+    sa = _advise(current, [], text="FROM mysql:8.4\n")
+    from basely.advise import Advice
+
+    page = to_html(Advice("Dockerfile", "linux/amd64", [sa]))
+    assert "3+" in page and "OS packages not checked" in page
+
+
 def test_partial_survives_the_image_cache():
     from basely.registry import _image_from_cache, _image_to_cache
 

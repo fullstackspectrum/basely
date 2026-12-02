@@ -183,7 +183,13 @@ def to_html(advice: Advice, theme: str = "dark", title: str = "") -> str:
         if pick:
             stats.append(_stat("better", "With the pick", size_label(pick.size), "compressed layers"))
     elif final and final.current.image:
-        stats.append(_stat("unknown", "Critical + high now", "–", "couldn't be checked"))
+        cur = final.current.image
+        if cur.scanned:
+            # The OS packages went unchecked: what was seen is a floor, as in the table.
+            stats.append(_stat("critical", "Critical + high now", count_label(cur, serious(cur)),
+                               "OS packages not checked"))
+        else:
+            stats.append(_stat("unknown", "Critical + high now", "–", "couldn't be checked"))
         if pick:
             stats.append(_stat("better", "With the pick", str(serious(pick)), final.recommended.ref))  # type: ignore[union-attr]
     stats.append(_stat("unknown", "Candidates", str(candidates),

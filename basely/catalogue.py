@@ -45,6 +45,7 @@ class Family:
     compiled: bool = False       # ships a binary, so a minimal OS base is a fair runtime
     variants: tuple[str, ...] = ()  # tag variants that change what the image is (fpm, apache)
     kin: str = ""                # families that are parts of one platform (ASP.NET, .NET, its SDK)
+    pinned: dict[str, str] = field(default_factory=dict)  # template → the only version it ships
 
 
 _DEBIAN_CODENAMES = {"11": "bullseye", "12": "bookworm", "13": "trixie", "14": "forky"}
@@ -65,8 +66,10 @@ FAMILIES: tuple[Family, ...] = (
                   "runtime": ("dhi.io/python:{v}", "dhi.io/python:{v}-alpine")},
         chainguard={"build": ("cgr.dev/chainguard/python:latest-dev",),
                     "runtime": ("cgr.dev/chainguard/python:latest",)},
-        # Distroless ships the Debian release's Python only: 3.13 on Debian 13.
+        # Distroless ships the Debian release's Python only, 3.13 on Debian 13,
+        # so it's offered only to a 3.13 stage.
         distroless={"runtime": (f"{_DISTROLESS}/python3-debian13:nonroot",)},
+        pinned={f"{_DISTROLESS}/python3-debian13:nonroot": "3.13"},
     ),
     Family(
         "node", "Node.js", ("node", "nodejs"), 1, env="NODE_VERSION", package=r"nodejs-?(\d+)",
@@ -356,6 +359,8 @@ def suggestions(family: Family, version: str, role: str, var: str = "") -> list[
     for source in ("official", *HARDENED_SOURCES):
         for template in templates(family, source, role, var):
             if "{v}" in template and not v:
+                continue
+            if template in family.pinned and family.pinned[template] != v:
                 continue
             if "{codename}" in template:
                 codename = _DEBIAN_CODENAMES.get(v)

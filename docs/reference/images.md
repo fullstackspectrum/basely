@@ -127,7 +127,7 @@ All under `gcr.io/distroless/`, on Debian 13 with the `nonroot` tag. Distroless 
 
 | Family | Runtime stage |
 | --- | --- |
-| Python | `python3-debian13` (Debian's Python, 3.13) |
+| Python | `python3-debian13`, for a Python 3.13 stage only (it ships Debian's Python) |
 | Node.js | `nodejs{v}-debian13` |
 | Java | `java{v}-debian13` |
 | Go | `static-debian13` |
